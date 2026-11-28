@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crisp 3D Blue Particle Heart - Single Click Burst</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: default;
+      touch-action: none;
+    }
+
+    body.dragging-heart {
+      cursor: grabbing;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(186, 230, 253, 0.68);
+      font-family: "Tahoma", sans-serif;
+      font-size: 12px;
+      pointer-events: none;
+      user-select: none;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .controls {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .ctrl-btn {
+      background: rgba(30, 64, 175, 0.35);
+      color: #e0f2fe;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-family: "Tahoma", sans-serif;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(37, 99, 235, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button class="ctrl-btn" id="autoRotateBtn" type="button">หมุนอัตโนมัติ: เปิด</button>
+    <button class="ctrl-btn" id="resetBtn" type="button">รีเซ็ตมุมและชื่อ</button>
+  </div>
+  <div class="hint">ลากเฉพาะในตัวหัวใจเพื่อหมุน 3 มิติ • คลิกครั้งเดียวเพื่อปล่อยละอองแสง</div>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const autoRotateBtn = document.getElementById("autoRotateBtn");
+    const resetBtn = document.getElementById("resetBtn");
+
+    // ==========================================
+    // ✏️ แก้ไขข้อความได้ที่นี่ครับ
+    // ==========================================
+    const HEART_TEXT = "Luv u na kub";
+    const SUB_TEXT = "";
+
+    const BLUE_SHADES = [
+      "#60a5fa",
+      "#3b82f6",
+      "#93c5fd",
+      "#2563eb",
+      "#38bdf8",
+      "#e0f2fe",
+      "#ffffff"
+    ];
+
+    let heartParticles = [];
+    let floatParticles = [];
+    let burstParticles = [];
+    let width, height;
+    let startTime = null;
+
+    // เก็บตำแหน่งปัจจุบันของหัวใจเพื่อเช็กว่าจุดกดอยู่ภายในพื้นที่หัวใจหรือไม่
+    let currentHeartCenterX = 0;
+    let currentHeartCenterY = 0;
+    let currentHeartRadius = 0;
+
+    // มุมหมุน 3 มิติของหัวใจ
+    let rotY = 0;
+    let rotX = 0;
+    let velY = 0;
+    let velX = 0;
+    let autoRotate = true;
+
+    // สถานะการลากและการคลิกครั้งเดียว
+    let isDraggingHeart = false;
+    let dragMoved = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let textOffsetY = 0;
+
+    function isPointInsideHeart(px, py) {
+      const dx = px - currentHeartCenterX;
+      const dy = py - currentHeartCenterY;
+      const normX = dx / (currentHeartRadius * 1.05);
+      const normY = dy / (currentHeartRadius * 1.12);
+      return (normX * normX + normY * normY) <= 1.0;
+    }
+
+    function generate3DHeartPoints(count) {
+      const pts = [];
+      let attempts = 0;
+
+      while (pts.length < count && attempts < count * 35) {
+        attempts++;
+        const x = (Math.random() * 2 - 1) * 1.35;
+        const y = (Math.random() * 2 - 1) * 1.35;
+        const z = (Math.random() * 2 - 1) * 1.35;
+
+        const a = x * x + (9 / 4) * z * z + y * y - 1;
+        const val = a * a * a - x * x * y * y * y - (9 / 80) * z * z * y * y * y;
+
+        if (val <= 0) {
+          const distToSurface = Math.abs(val);
+          if (distToSurface < 0.045 || Math.random() < 0.14) {
+            const isRim = distToSurface < 0.018;
+            const color = isRim
+              ? (Math.random() < 0.35 ? "#ffffff" : "#93c5fd")
+              : BLUE_SHADES[Math.floor(Math.random() * BLUE_SHADES.length)];
+
+            pts.push({
+              x: x,
+              y: -y,
+              z: z,
+              size: isRim ? 1.3 + Math.random() * 1.4 : 1.1 + Math.random() * 1.5,
+              color: color,
+              alpha: isRim ? 0.8 + Math.random() * 0.2 : 0.5 + Math.random() * 0.45,
+              twinkleSpeed: 2.2 + Math.random() * 3.5,
+              twinkleOffset: Math.random() * Math.PI * 2,
+              driftOffset: Math.random() * Math.PI * 2
+            });
+          }
+        }
+      }
+      return pts;
+    }
+
+    function initFloatParticles() {
+      floatParticles = [];
+      const FLOAT_COUNT = 120;
+      for (let i = 0; i < FLOAT_COUNT; i++) {
+        floatParticles.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: (Math.random() - 0.5) * 0.3,
+          vy: -0.2 - Math.random() * 0.45,
+          size: 0.8 + Math.random() * 1.3,
+          color: BLUE_SHADES[Math.floor(Math.random() * (BLUE_SHADES.length - 1))],
+          life: Math.random() * 100,
+          maxLife: 100 + Math.random() * 100
+        });
+      }
+    }
+
+    function spawnHeartBurst(x, y) {
+      const count = 90;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1 + Math.random() * 4.5;
+        burstParticles.push({
+          x: x,
+          y: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 1.2 + Math.random() * 1.8,
+          color: BLUE_SHADES[Math.floor(Math.random() * BLUE_SHADES.length)],
+          life: 1.0
+        });
+      }
+    }
+
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      if (heartParticles.length === 0) {
+        heartParticles = generate3DHeartPoints(4500);
+      }
+      initFloatParticles();
+    }
+
+    function drawEnergyPortal(cx, cy, baseRadius, time) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      const outerGlow = ctx.createRadialGradient(cx, cy, baseRadius * 0.1, cx, cy, baseRadius * 1.55);
+      outerGlow.addColorStop(0, "rgba(56, 189, 248, 0.5)");
+      outerGlow.addColorStop(0.45, "rgba(37, 99, 235, 0.24)");
+      outerGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, 0.32);
+      ctx.fillStyle = outerGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      const coreGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, baseRadius * 0.92);
+      coreGlow.addColorStop(0, "rgba(224, 242, 254, 0.92)");
+      coreGlow.addColorStop(0.55, "rgba(56, 189, 248, 0.72)");
+      coreGlow.addColorStop(0.85, "rgba(37, 99, 235, 0.38)");
+      coreGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+      ctx.fillStyle = coreGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 3; i++) {
+        const pulse = 0.93 + Math.sin(time * 2.5 + i * 2) * 0.05;
+        ctx.strokeStyle = i === 0 ? "rgba(224, 242, 254, 0.85)" : "rgba(59, 130, 246, 0.5)";
+        ctx.lineWidth = i === 0 ? 3.5 : 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, baseRadius * pulse * (0.85 + i * 0.1), time * (0.8 + i * 0.3), time * (0.8 + i * 0.3) + Math.PI * 1.45);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function animate(now) {
+      if (!startTime) startTime = now;
+      const elapsed = (now - startTime) / 1000;
+      const time = now / 1000;
+      const minDim = Math.min(width, height);
+
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, width, height);
+
+      const centerX = width * 0.5;
+      const heartCenterY = height * 0.52;
+      const portalY = height * 0.79;
+      const heartScale = minDim * 0.175;
+      const portalRadius = minDim * 0.165;
+
+      const hoverY = Math.sin(time * 2.0) * (minDim * 0.01);
+
+      currentHeartCenterX = centerX;
+      currentHeartCenterY = heartCenterY + hoverY;
+      currentHeartRadius = heartScale * 1.15;
+
+      drawEnergyPortal(centerX, portalY, portalRadius, time);
+
+      ctx.globalCompositeOperation = "lighter";
+      for (const fp of floatParticles) {
+        fp.x += fp.vx;
+        fp.y += fp.vy;
+        fp.life++;
+
+        if (fp.y < 0 || fp.life > fp.maxLife) {
+          fp.x = Math.random() * width;
+          fp.y = height * (0.5 + Math.random() * 0.45);
+          fp.life = 0;
+        }
+
+        const fade = Math.sin((fp.life / fp.maxLife) * Math.PI);
+        ctx.globalAlpha = fade * 0.6;
+        ctx.fillStyle = fp.color;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!isDraggingHeart) {
+        rotY += velY;
+        rotX += velX;
+        velY *= 0.94;
+        velX *= 0.94;
+
+        if (autoRotate) {
+          rotY += 0.0085;
+        }
+        rotX *= 0.985;
+      }
+
+      const cosY = Math.cos(rotY);
+      const sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX);
+      const sinX = Math.sin(rotX);
+
+      const projected = heartParticles.map((p) => {
+        const dx = Math.sin(time * 1.5 + p.driftOffset) * 0.01;
+        const dy = Math.cos(time * 1.3 + p.driftOffset) * 0.01;
+
+        const px = p.x + dx;
+        const py = p.y + dy;
+        const pz = p.z;
+
+        const x1 = px * cosY - pz * sinY;
+        const z1 = px * sinY + pz * cosY;
+
+        const y2 = py * cosX - z1 * sinX;
+        const z2 = py * sinX + z1 * cosX;
+
+        const fov = 3.2;
+        const perspective = fov / (fov + z2);
+
+        return {
+          screenX: centerX + x1 * heartScale * perspective,
+          screenY: heartCenterY + hoverY + y2 * heartScale * perspective,
+          z: z2,
+          scale: perspective,
+          particle: p
+        };
+      });
+
+      projected.sort((a, b) => b.z - a.z);
+
+      for (const item of projected) {
+        const p = item.particle;
+        const twinkle = 0.75 + 0.25 * Math.sin(time * p.twinkleSpeed + p.twinkleOffset);
+        const depthBrightness = Math.max(0.22, Math.min(1, (1.2 - item.z) * 0.58));
+        const finalAlpha = Math.min(1, p.alpha * twinkle * depthBrightness);
+        const radius = p.size * item.scale;
+
+        ctx.globalAlpha = finalAlpha * 0.22;
+        ctx.fillStyle = "#3b82f6";
+        ctx.beginPath();
+        ctx.arc(item.screenX, item.screenY, radius * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = finalAlpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(item.screenX, item.screenY, radius * 0.92, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = burstParticles.length - 1; i >= 0; i--) {
+        const bp = burstParticles[i];
+        bp.x += bp.vx;
+        bp.y += bp.vy;
+        bp.vx *= 0.96;
+        bp.vy *= 0.96;
+        bp.life -= 0.02;
+
+        if (bp.life <= 0) {
+          burstParticles.splice(i, 1);
+          continue;
+        }
+
+        ctx.globalAlpha = bp.life;
+        ctx.fillStyle = bp.color;
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, bp.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+
+      // ข้อความด้านบนหัวใจ
+      if (elapsed > 0.3 && (HEART_TEXT.trim() || SUB_TEXT.trim())) {
+        const textProgress = Math.min(1, (elapsed - 0.3) / 1.1);
+        const textAlpha = 1 - Math.pow(1 - textProgress, 3);
+        const baseTopY = Math.max(height * 0.12, heartCenterY - heartScale * 1.55) + hoverY * 0.4;
+        const topAreaY = Math.max(36, Math.min(height - 50, baseTopY + textOffsetY));
+
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        if (HEART_TEXT.trim()) {
+          const mainFontSize = Math.max(22, Math.min(48, minDim * 0.0001));
+          const titleY = SUB_TEXT.trim() ? topAreaY - mainFontSize * 0.48 : topAreaY;
+
+          ctx.font = `700 ${mainFontSize}px "Georgia", "Tahoma", serif`;
+          ctx.shadowColor = `rgba(56, 189, 248, ${(0.95 * textAlpha).toFixed(3)})`;
+          ctx.shadowBlur = 18;
+          ctx.fillStyle = `rgba(240, 249, 255, ${textAlpha.toFixed(3)})`;
+          ctx.fillText(HEART_TEXT, centerX, titleY);
+
+          ctx.shadowBlur = 4;
+          ctx.fillText(HEART_TEXT, centerX, titleY);
+        }
+
+        if (SUB_TEXT.trim()) {
+          const subFontSize = Math.max(14, Math.min(24, minDim * 0.028));
+          const subY = topAreaY + subFontSize * 1.25;
+
+          ctx.font = `600 ${subFontSize}px "Tahoma", sans-serif`;
+          ctx.shadowColor = `rgba(96, 165, 250, ${(0.9 * textAlpha).toFixed(3)})`;
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = `rgba(186, 230, 253, ${textAlpha.toFixed(3)})`;
+          ctx.fillText(SUB_TEXT, centerX, subY);
+        }
+
+        ctx.restore();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!isDraggingHeart) {
+        canvas.style.cursor = isPointInsideHeart(e.clientX, e.clientY) ? "grab" : "pointer";
+        return;
+      }
+
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+
+      if (Math.hypot(dx, dy) > 3) {
+        dragMoved = true;
+      }
+
+      velY = dx * 0.008;
+      velX = dy * 0.006;
+
+      rotY += velY;
+      rotX = Math.max(-0.65, Math.min(0.65, rotX + velX));
+
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      dragMoved = false;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+
+      if (isPointInsideHeart(e.clientX, e.clientY)) {
+        isDraggingHeart = true;
+        document.body.classList.add("dragging-heart");
+        velX = 0;
+        velY = 0;
+      }
+    });
+
+    window.addEventListener("pointerup", (e) => {
+      const wasDragging = isDraggingHeart;
+      if (isDraggingHeart) {
+        isDraggingHeart = false;
+        document.body.classList.remove("dragging-heart");
+      }
+
+      // ถ้าเป็นการคลิก/แตะครั้งเดียว (ไม่ได้ลากหมุนหัวใจ) ให้ปล่อยละอองแสงทันที
+      if (!dragMoved && (!wasDragging || !isPointInsideHeart(e.clientX, e.clientY))) {
+        spawnHeartBurst(e.clientX, e.clientY);
+      }
+    });
+
+    autoRotateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      autoRotate = !autoRotate;
+      autoRotateBtn.textContent = `หมุนอัตโนมัติ: ${autoRotate ? "เปิด" : "ปิด"}`;
+    });
+
+    resetBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      rotY = 0;
+      rotX = 0;
+      velY = 0;
+      velX = 0;
+      textOffsetY = 0;
+    });
+
+    window.addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
